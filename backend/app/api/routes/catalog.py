@@ -1,21 +1,13 @@
-import hashlib
-import json
 import logging
-import os
-import uuid
-from decimal import Decimal
-from fastapi import FastAPI, APIRouter, Depends, HTTPException, Header, Request, Query
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select, update, delete, exists, text, or_, func, case
-from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
-from sqlalchemy.orm import Session, selectinload
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
 from ...database import get_db
-from ...models import User, Product, Order, OrderItem, Payment
-from ...schemas import ProductInput, ProductOut, Login, PurchaseInput, PurchaseOut, CheckoutInput
-from ...security import current_user, admin_only, verify_password, issue_token
-from ...login_guard import login_guard
+from ...models import User
+from ...schemas import ProductInput, ProductOut
+from ...security import admin_only
 logger = logging.getLogger(__name__)
-DELIVERY_FEE = Decimal('4.90')
+# One definition of the sort options shared by the public and admin catalog endpoints.
+CATALOG_SORT_PATTERN = '^(Default|Name|Price low|Price high)$'
 from ...application.catalog import CatalogService
 from ...infrastructure.catalog_adapter import CatalogAdapter
 service = CatalogService(CatalogAdapter())
@@ -38,7 +30,7 @@ def catalog_count(db: Session=Depends(get_db), category: str | None=Query(defaul
     return {'total': _read_service(db).count(CatalogFilter(category, search, in_stock))}
 
 @router_segment_2.get('/api/products', response_model=list[ProductOut])
-def catalog(limit: int=Query(default=20, ge=1, le=100), offset: int=Query(default=0, ge=0), category: str | None=Query(default=None, max_length=100), search: str | None=Query(default=None, max_length=160), in_stock: bool=Query(default=False), sort: str=Query(default='Default', pattern='^(Default|Name|Price low|Price high)$'), db: Session=Depends(get_db)):
+def catalog(limit: int=Query(default=20, ge=1, le=100), offset: int=Query(default=0, ge=0), category: str | None=Query(default=None, max_length=100), search: str | None=Query(default=None, max_length=160), in_stock: bool=Query(default=False), sort: str=Query(default='Default', pattern=CATALOG_SORT_PATTERN), db: Session=Depends(get_db)):
     # Use the request-scoped session provided by get_db (including test overrides).
     # page() returns ProductSnapshot values, so response conversion does not require ORM lazy loading.
     products = _read_service(db).page(CatalogFilter(category, search, in_stock), limit, offset, sort)
@@ -64,7 +56,7 @@ def admin_products_stats(db: Session=Depends(get_db), _admin: User=Depends(admin
     return service.admin_products_stats(db=db, _admin=_admin)
 
 @router_segment_2.get('/api/admin/products', response_model=list[ProductOut])
-def admin_list(db: Session=Depends(get_db), _admin: User=Depends(admin_only), limit: int | None=Query(default=None, ge=1, le=100), offset: int=Query(default=0, ge=0), category: str | None=Query(default=None, max_length=100), search: str | None=Query(default=None, max_length=160), in_stock: bool=Query(default=False), sort: str=Query(default='Default', pattern='^(Default|Name|Price low|Price high)$')):
+def admin_list(db: Session=Depends(get_db), _admin: User=Depends(admin_only), limit: int | None=Query(default=None, ge=1, le=100), offset: int=Query(default=0, ge=0), category: str | None=Query(default=None, max_length=100), search: str | None=Query(default=None, max_length=160), in_stock: bool=Query(default=False), sort: str=Query(default='Default', pattern=CATALOG_SORT_PATTERN)):
     return service.admin_list(db=db, _admin=_admin, limit=limit, offset=offset, category=category, search=search, in_stock=in_stock, sort=sort)
 
 @router_segment_2.get('/api/admin/products/{product_id}', response_model=ProductOut)
